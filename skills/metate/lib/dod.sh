@@ -187,6 +187,7 @@ receipt_problem() {
     | if ($rounds | length) == 0 then "no review rounds recorded"
       else $rounds[-1] as $last
         | ([$rounds[:-1][] | unresolved("fixed", "declined")] | map(select(. != "")) | join(", ")) as $prior
+        | (["correctness", "security"] - (($last.lenses // []) - ($last.failedLenses // []))) as $missing
         | if $last.gate != "pass" then "final round gate is not pass (R\($last.n): \($last.gate))"
           elif (($last.failedLenses // []) | length) > 0
             then "final round has failed lenses: \($last.failedLenses | join(", "))"
@@ -196,6 +197,7 @@ receipt_problem() {
           elif ($last | unresolved("declined")) != ""
             then "final round has blockers that are not declined (a fix needs a re-review round): \($last | unresolved("declined"))"
           elif $prior != "" then "earlier rounds left blockers open or deferred: \($prior)"
+          elif ($missing | length) > 0 then "final round missing required lenses: \($missing | join(", "))"
           else "" end
       end
   ' "$1"

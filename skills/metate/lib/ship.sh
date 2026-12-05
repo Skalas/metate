@@ -9,6 +9,9 @@
 #   ship.sh next-in-pillar [PILLARS_FILE]    (default: <repo>/docs/pillars.yml)
 #       The active pillar (else the first planned one), its pending exit invariants and progress,
 #       completed pillars and the next planned one, as JSON. Unknown statuses fail closed.
+#   ship.sh can-chain DOD_JSON [PILLARS_FILE]
+#       Exit 0 (printing next-in-pillar JSON) only when some dod.json row has a tracker AND the
+#       active pillar still lists pendingInvariants. A tracker-less dod.json is a manual hotfix.
 #
 # Fails closed: a red receipt, a dirty tree, a local HEAD that is not the PR head, a head that
 # moves mid-poll, or a repo with workflows but no checks after the registration grace.
@@ -398,13 +401,25 @@ next_in_pillar() {
   printf '%s\n' "$tsv" | pillars_json "$strict" || die "$file failed validation"
 }
 
+can_chain() {  # $1 dod.json, $2 pillars file
+  local dod="$1" pillars
+  [ -f "$dod" ] || die "can-chain: missing $dod"
+  jq -e '[(.rows // [])[] | select((.tracker // "") != "")] | length > 0' "$dod" >/dev/null 2>&1 \
+    || die "cannot chain — no dod.json row has a tracker (manual hotfix entry, or invalid JSON: $dod)"
+  pillars="$(next_in_pillar "${2:-}")"
+  jq -e '(.activePillar.pendingInvariants // []) | length > 0' <<<"$pillars" >/dev/null \
+    || die "cannot chain — the active pillar has no pendingInvariants"
+  printf '%s\n' "$pillars"
+}
+
 USAGE="usage: ship.sh wait-and-merge PR [BASE] [--base B] [--poll-interval SEC] [--timeout SEC]
-       | next-in-pillar [PILLARS_FILE]"
+       | next-in-pillar [PILLARS_FILE] | can-chain DOD_JSON [PILLARS_FILE]"
 
 cmd="${1:-}"
 shift || true
 case "$cmd" in
   wait-and-merge) wait_and_merge "$@" ;;
   next-in-pillar) next_in_pillar "${1:-}" ;;
+  can-chain) [ $# -ge 1 ] || die "$USAGE"; can_chain "$1" "${2:-}" ;;
   *) die "$USAGE" ;;
 esac
