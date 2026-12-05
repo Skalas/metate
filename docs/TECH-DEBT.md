@@ -156,3 +156,13 @@ surfaces an item only once its trigger has fired (don't pull debt whose trigger 
 - **Marketplace/plugin distribution** — direct install (`install.sh` into `.claude/skills` +
   `.agents/skills`) is the chosen model; `.claude-plugin/plugin.json` is kept for the Claude Code
   plugin surface. Not revisiting unless the two-target copy becomes a real maintenance burden.
+- **Hotfix vs. tracker-less sprint chaining (`ship.sh can-chain`)** — `can-chain` currently refuses
+  chaining when no `dod.json` row carries `tracker`, which also blocks autonomous chaining in repos
+  configured with `start.issues.create: false` + `ship.chainSprints: true`. **Trigger:** any repo
+  enables both `start.issues.create: false` and `ship.chainSprints: true` (switch guard to check
+  `sprint` prefix `hotfix-*` or an explicit field).
+- **Receipt-time cross-family enforcement & YAML bool normalization (`round.sh`)** —
+  `enforce_cross_family` runs at `round.sh record` time (not re-checked in `dod.sh receipt`) and
+  matches literal `true` only (`True`/`yes`/`on` ignored). **Trigger:** `build.requireCrossFamily`
+  becomes default-on or needs post-record tamper resistance (record lens families in `rounds[]` and
+  verify in `dod.sh receipt`, plus normalize YAML booleans).
