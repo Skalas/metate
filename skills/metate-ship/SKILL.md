@@ -94,8 +94,9 @@ highest matching file + 1, else ask. Never write a literal `{N}`.
    `githubRelease`: `gh release view` exists → done; else
    `gh release create "$tag" --verify-tag --generate-notes`. Tag-push success + release
    failure → re-run step 9, do not re-create a correct tag.
-10. **Chain** — `ship.chainSprints: true` and `next-in-pillar` lists `pendingInvariants` → go
-    straight to `metate-scope`, then `metate-start`, for the next sprint. Else stop here.
+10. **Chain** — `ship.chainSprints: true` and `bash <metate-skill>/lib/ship.sh can-chain
+    "$SPRINT/dod.json"` exits 0 (a tracked row + `pendingInvariants`) → go straight to
+    `metate-scope`, then `metate-start`, for the next sprint. Else stop here.
 
 ## Guardrails
 - Confirm before commit / push / PR / merge / tag (merge: unless `ship.autoMerge`).

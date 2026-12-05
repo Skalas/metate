@@ -59,6 +59,9 @@ Run `eval "$(bash <metate-skill>/lib/state.sh env)"` for `$STATE`/`$SPRINT`, the
 - `build.reviewer.backend` — default backend for all three lenses (`codex` · `cursor` · `claude` · `grok`).
   Optional per-lens overrides: `build.reviewer.correctness`, `.security`, `.elegance`.
 - `implementer.backend` / `implementer.model` — which adapter + model to drive writes.
+- `build.requireCrossFamily` (default `false`) — run `bash <metate-skill>/lib/round.sh cross-family`:
+  ⚠ when a lens shares the implementer's model family (`cursor` = unknown); exit 1 when `true`
+  → 🛑 STOP (`round.sh record` enforces it too).
 - `start.techDebtFile` — where deferred review wants are appended (e.g. `docs/TECH-DEBT.md`).
 - `start.baseBranch` — branch the sprint cut from (default `main`).
 - `reviewFocus` — the invariants the reviewers must scrutinize in THIS codebase.

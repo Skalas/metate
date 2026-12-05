@@ -195,6 +195,13 @@ Bootstrap does the mechanical renames; this is the judgment half, for a profile 
 | review green, need behavior proof | `metate-verify` |
 | verify green, ready to land | `metate-ship` (docs, gate, PR, merge, tag) |
 
+**Hotfix / scoped patch** (no second lane): skip `metate-scope` and `metate-start`'s triage,
+council and issues. Cut `hotfix-<slug>` (no `{N}`), write a minimal `$SPRINT/dod.json` (1–2 rows,
+real `command`, no `tracker`), seed an empty `$STATE/human-gates.json` if
+`verify.humanGates.required` and it is missing, then run build → verify → ship unchanged.
+**Docs-only** (`docs/`, `README.md`, root `CHANGELOG.md`): a plain PR — `codeTreeSha` excludes
+them and the `pre-push` hook lets them through.
+
 ## First-round checklist
 1. `$STATE/profile.yml` filled (esp. `reviewFocus`) ✅
 2. an implementer CLI installed and chosen ✅
