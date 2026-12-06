@@ -155,9 +155,18 @@ reviewer JSON into `rounds[]` (deterministic `R<n>-<i>` ids, failed lenses, arti
 and the reviewed tree's `codeTreeSha` + `patchId`); `adjudicate` sets dispositions; `prompt`
 assembles `reviewFocus` + the Code Discovery clause for headless makers and reviewers.
 `skills/metate/lib/dod.sh receipt "$SPRINT/dod.json" <base>` fails closed unless the final
-round passed with every lens, has no undeclined blocker, and still matches the working tree
-(docs-only edits and clean rebases pass). `metate-init` installs a `pre-push` hook that runs
+round passed with every lens (including both `correctness` and `security`), has no undeclined
+blocker, and still matches the working tree (docs-only edits and clean rebases pass). `metate-init` installs a `pre-push` hook that runs
 it on sprint branches. See [ADR-0005](docs/adr/0005-forensic-round-receipt-and-hermes-sync.md).
+
+**Hotfix / docs-only entry.** A scoped hotfix skips `metate-scope`/`metate-start`: cut
+`hotfix-<slug>`, write a minimal `dod.json` (real `command` rows, no `tracker`), then run
+build → verify → ship unchanged; `ship.sh can-chain` refuses to chain sprints off a tracker-less
+`dod.json`.
+Docs-only changes (`docs/`, `README.md`, root `CHANGELOG.md`) are a plain PR without Metate.
+`round.sh cross-family` warns when the implementer and any reviewer lens share a model family
+(`cursor` counts as unknown); with `build.requireCrossFamily: true` it, and `round.sh record`,
+fail closed.
 
 ## Autonomous ship and milestone pillars
 
@@ -171,6 +180,8 @@ it on sprint branches. See [ADR-0005](docs/adr/0005-forensic-round-receipt-and-h
 - `ship.sh next-in-pillar [docs/pillars.yml]` reports the active milestone pillar, its pending
   `exit_invariants`, completed pillars and the next planned one as JSON. An unknown status
   fails closed.
+- `ship.sh can-chain <dod.json> [pillars.yml]` exits 0 only when a `dod.json` row has a
+  `tracker` and the active pillar still has pending invariants. This is step 10's chain gate.
 
 Two profile switches, both `false` by default:
 

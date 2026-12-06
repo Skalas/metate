@@ -8,6 +8,9 @@
 #                   [--lens NAME:JSON ...] [--failed-lens NAME ...]
 #   round.sh adjudicate DOD --round N --id ID --disposition fixed|declined|deferred|open
 #                   [--rationale TEXT]
+#   round.sh cross-family [PROFILE]  warn (exit 0) when a lens shares the implementer's model
+#                   family or either is unknown; exit 1 when build.requireCrossFamily is true.
+#                   `record` with lenses enforces it whenever requireCrossFamily is true.
 #
 # codeTreeSha hashes CODE only: close-out docs written after the final round (docs/, README.md,
 # CHANGELOG.md) must not void the receipt. UNTRACKED files named like secrets (.env, *.pem,
@@ -27,6 +30,8 @@ SECRET_GLOBS=('.env' '.env.*' '*.env' '*.envrc' '.netrc' '.npmrc' '.git-credenti
   'id_rsa*' 'id_dsa*' 'id_ecdsa*' 'id_ed25519*'
   'credentials.json' 'secrets.json' 'secrets.yml' 'secrets.yaml')
 GATES="pass|red|pending"
+LENSES=(correctness security elegance)
+UNKNOWN_FAMILY=unknown
 DISPOSITIONS="fixed|declined|deferred|open"
 
 die() { echo "round.sh: $*" >&2; exit 1; }
@@ -35,15 +40,78 @@ TMP_PATHS=()
 cleanup() { [ ${#TMP_PATHS[@]} -eq 0 ] || rm -rf "${TMP_PATHS[@]}"; }
 trap cleanup EXIT
 
+# --- cross-family guard -----------------------------------------------------------
+
+model_family() {
+  case "$1" in
+    claude|claude-subagent) echo anthropic ;;
+    codex) echo openai ;;
+    grok) echo xai ;;
+    gemini) echo google ;;
+    *) echo "$UNKNOWN_FAMILY" ;;
+  esac
+}
+
+cross_family_required() { [ "$(yaml_nested_scalar "$1" build requireCrossFamily)" = true ]; }
+
+cross_family_problems() {  # $1 profile; one line per lens that is not cross-family
+  local impl impl_family default lens backend family
+  impl="$(yaml_nested_scalar "$1" implementer backend)"
+  impl_family="$(model_family "$impl")"
+  default="$(yaml_deep_scalar "$1" build reviewer backend)"
+  [ "$impl_family" != "$UNKNOWN_FAMILY" ] \
+    || echo "implementer '${impl:-unset}' has an unknown model family"
+  for lens in "${LENSES[@]}"; do
+    backend="$(yaml_deep_scalar "$1" build reviewer "$lens")"
+    backend="${backend:-$default}"
+    family="$(model_family "$backend")"
+    if [ "$family" = "$UNKNOWN_FAMILY" ]; then
+      echo "$lens reviewer '${backend:-unset}' has an unknown model family"
+    elif [ "$family" = "$impl_family" ]; then
+      echo "$lens reviewer '$backend' shares the implementer's model family ($family)"
+    fi
+  done
+}
+
+cross_family() {  # $1 profile (default: the repo profile)
+  local profile="${1:-$(repo_profile)}" problems
+  [ -f "$profile" ] || die "cross-family: missing profile ${profile:-(no repo state dir)}"
+  load_yaml
+  problems="$(cross_family_problems "$profile" | paste -sd ';' - | sed 's/;/; /g')"
+  if [ -z "$problems" ]; then echo "  ✓ cross-family: every lens differs from the implementer"; return 0; fi
+  cross_family_required "$profile" && die "cross-family violation: $problems"
+  echo "⚠ cross-family: $problems (build.requireCrossFamily: true makes this a stop)" >&2
+}
+
+# Fail-closed only when the profile opts in; otherwise silent, so record never nags.
+enforce_cross_family() {
+  local profile
+  profile="$(repo_profile)"
+  [ -f "$profile" ] || return 0
+  load_yaml
+  cross_family_required "$profile" || return 0
+  cross_family "$profile" >/dev/null
+}
+
 # --- tree identity ------------------------------------------------------------
+
+repo_profile() {
+  local dir
+  dir="$(bash "$DIR/state.sh" repo-dir 2>/dev/null)" || return 0
+  printf '%s/profile.yml\n' "$dir"
+}
+
+load_yaml() {
+  # shellcheck disable=SC1091  # sibling skill dir, resolved at run time
+  . "$BUILD_DIR/lib/yaml.sh"
+}
 
 # Profile start.baseBranch, so tree, record and receipt agree on one base without flags.
 default_base() {
   local profile base=""
-  profile="$(bash "$DIR/state.sh" repo-dir 2>/dev/null)/profile.yml" || profile=""
+  profile="$(repo_profile)"
   if [ -f "$profile" ]; then
-    # shellcheck disable=SC1091  # sibling skill dir, resolved at run time
-    . "$BUILD_DIR/lib/yaml.sh"
+    load_yaml
     base="$(yaml_nested_scalar "$profile" start baseBranch)"
   fi
   printf '%s\n' "${base:-$FALLBACK_BASE}"
@@ -218,6 +286,7 @@ record_round() {
   [ -f "$dod" ] || die "missing $dod"
   require_round_number "$n"
   case "|$GATES|" in *"|$gate|"*) ;; *) die "--gate must be $GATES, got '$gate'" ;; esac
+  [ ${#specs[@]} -eq 0 ] || enforce_cross_family
 
   local prior_gate
   prior_gate="$(jq -r --argjson n "$n" '[(.rounds // [])[] | select(.n == $n) | .gate][0] // ""' "$dod")"
@@ -343,7 +412,8 @@ adjudicate() {
 
 USAGE="usage: round.sh tree [BASE] | base | prompt maker|reviewer OUT [FILE]
        | record DOD --round N --gate $GATES [--base B] [--lens NAME:JSON ...] [--failed-lens NAME ...]
-       | adjudicate DOD --round N --id ID --disposition $DISPOSITIONS [--rationale TEXT]"
+       | adjudicate DOD --round N --id ID --disposition $DISPOSITIONS [--rationale TEXT]
+       | cross-family [PROFILE]"
 
 cmd="${1:-}"
 shift || true
@@ -353,5 +423,6 @@ case "$cmd" in
   prompt)     [ $# -ge 2 ] || die "$USAGE"; assemble_prompt "$@" ;;
   record)     [ $# -ge 1 ] || die "$USAGE"; record_round "$@" ;;
   adjudicate) [ $# -ge 1 ] || die "$USAGE"; adjudicate "$@" ;;
+  cross-family) cross_family "${1:-}" ;;
   *) die "$USAGE" ;;
 esac

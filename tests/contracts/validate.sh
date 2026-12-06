@@ -545,6 +545,36 @@ in_rt bash "$ROUND" record "$D" --round 2 --gate pass --lens "correctness:$ST_TM
   || die "record: re-recording a pending round must preserve dispositions"
 ok "round.sh record + adjudicate (dedup, ids, failed lenses, hashes, preserved dispositions)"
 
+# cross-family: warn by default, stop when build.requireCrossFamily is true.
+xf_profile() {  # $1 out, $2 implementer, $3 reviewer default, $4 requireCrossFamily, [$5 extra reviewer line]
+  printf 'implementer:\n  backend: %s\nbuild:\n  reviewer:\n    backend: %s\n%s  requireCrossFamily: %s\n' \
+    "$2" "$3" "${5:+    $5
+}" "$4" > "$1"
+}
+xf_profile "$ST_TMP/xf.yml" claude claude false
+err="$(bash "$ROUND" cross-family "$ST_TMP/xf.yml" 2>&1 >/dev/null)" || die "cross-family: same family should only warn by default"
+printf '%s' "$err" | grep -qF '⚠' || die "cross-family: same family should warn on stderr: $err"
+sed '/requireCrossFamily/d' "$ST_TMP/xf.yml" > "$ST_TMP/xf-absent.yml"
+bash "$ROUND" cross-family "$ST_TMP/xf-absent.yml" 2>&1 >/dev/null | grep -qF '⚠' \
+  || die "cross-family: an absent requireCrossFamily should warn"
+xf_profile "$ST_TMP/xf.yml" claude claude true
+must_fail bash "$ROUND" cross-family "$ST_TMP/xf.yml" || die "cross-family: required + same family must stop"
+xf_profile "$ST_TMP/xf.yml" claude cursor true
+must_fail bash "$ROUND" cross-family "$ST_TMP/xf.yml" || die "cross-family: required + unknown (cursor) must stop"
+xf_profile "$ST_TMP/xf.yml" claude codex true "security: claude"
+must_fail bash "$ROUND" cross-family "$ST_TMP/xf.yml" || die "cross-family: a same-family per-lens override must stop"
+xf_profile "$ST_TMP/xf.yml" grok claude true
+bash "$ROUND" cross-family "$ST_TMP/xf.yml" >/dev/null || die "cross-family: grok implementer + claude reviewers should pass"
+cp "$RT_STATE/profile.yml" "$ST_TMP/rt-profile.bak"
+xf_profile "$ST_TMP/xf.yml" claude claude true
+cat "$ST_TMP/xf.yml" >> "$RT_STATE/profile.yml"
+cp "$D" "$ST_TMP/xf-dod.json"
+err="$(in_rt bash "$ROUND" record "$ST_TMP/xf-dod.json" --round 3 --gate pass --lens "correctness:$ST_TMP/empty.json" 2>&1)" \
+  && die "record: requireCrossFamily: true with one model family must fail closed"
+printf '%s' "$err" | grep -qF 'cross-family violation' || die "record: failed for the wrong reason: $err"
+cp "$ST_TMP/rt-profile.bak" "$RT_STATE/profile.yml"
+ok "round.sh cross-family (warns by default; required stops same family, unknown, per-lens override; record enforces)"
+
 # receipt.
 receipt() { in_rt bash "$DOD" receipt "$1" main; }
 receipt_fails_with() {  # $1 = dod, $2 = expected message fragment
@@ -577,7 +607,8 @@ in_rt bash "$ROUND" adjudicate "$V" --round 3 --id R3-1 --disposition fixed >/de
 in_rt bash "$ROUND" record "$V" --round 3 --gate pass >/dev/null
 receipt_fails_with "$V" "R3-1 (fixed)"
 V="$(variant declined-last)"
-in_rt bash "$ROUND" record "$V" --round 3 --gate pending --lens "correctness:$ST_TMP/c2.json" >/dev/null
+in_rt bash "$ROUND" record "$V" --round 3 --gate pending --lens "correctness:$ST_TMP/c2.json" >/dev/null \
+  --lens "security:$ST_TMP/empty.json"
 in_rt bash "$ROUND" adjudicate "$V" --round 3 --id R3-1 --disposition declined --rationale "by design" >/dev/null
 in_rt bash "$ROUND" record "$V" --round 3 --gate pass >/dev/null
 receipt "$V" >/dev/null || die "receipt: a declined final-round blocker should pass"
@@ -585,6 +616,9 @@ V="$(variant failed-lens)"
 in_rt bash "$ROUND" record "$V" --round 3 --gate pass --lens "correctness:$ST_TMP/empty.json" \
   --failed-lens security >/dev/null
 receipt_fails_with "$V" "final round has failed lenses: security"
+V="$(variant missing-security)"
+in_rt bash "$ROUND" record "$V" --round 3 --gate pass --lens "correctness:$ST_TMP/empty.json" >/dev/null
+receipt_fails_with "$V" "final round missing required lenses: security"
 V="$(variant red-last)"
 in_rt bash "$ROUND" record "$V" --round 3 --gate red --lens "correctness:$ST_TMP/empty.json" >/dev/null
 receipt_fails_with "$V" "final round gate is not pass"
@@ -618,7 +652,7 @@ must_fail bash "$DOD" dod "$V" || die "dod: a non-object artifactHashes should f
 echo 'export const ok = 2' >> "$RT/src/token_service.ts"
 receipt_fails_with "$D" "code tree drifted after final review round"
 rt_git checkout -q -- src/token_service.ts
-ok "dod.sh receipt (clean, docs-only, drift, unsealed, open/fixed/declined blockers, failed lens, gate, prior rounds)"
+ok "dod.sh receipt (clean, docs-only, drift, unsealed, open/fixed/declined blockers, failed lens, missing required lens, gate, prior rounds)"
 
 # retires + requiredTouches in dod.sh dod, dod.sh receipt, and round.sh prompt.
 V="$(variant retires-valid)"
@@ -779,6 +813,16 @@ must_fail bash "$SHIP" next-in-pillar "$ST_TMP/pillars-bare.yml" \
   || die "next-in-pillar: a pillar whose invariants parse to none must fail closed"
 ok "ship.sh next-in-pillar (quoted titles keep (#…), folded blocks, closable only when verified, malformed fails closed)"
 
+jq -n '{sprint: "hotfix", rows: [{id: "T1", title: "fix", command: "true"}]}' > "$ST_TMP/chain-hotfix.json"
+jq '.rows[0].tracker = "#12"' "$ST_TMP/chain-hotfix.json" > "$ST_TMP/chain-tracked.json"
+must_fail bash "$SHIP" can-chain "$ST_TMP/chain-hotfix.json" "$FIX/pillars-valid.yml" \
+  || die "can-chain: a tracker-less dod.json must never chain"
+bash "$SHIP" can-chain "$ST_TMP/chain-tracked.json" "$FIX/pillars-valid.yml" >/dev/null \
+  || die "can-chain: a tracked dod.json with pending invariants should chain"
+must_fail bash "$SHIP" can-chain "$ST_TMP/chain-tracked.json" "$ST_TMP/pillars-done.yml" \
+  || die "can-chain: zero pendingInvariants must not chain"
+ok "ship.sh can-chain (tracker-less hotfix never chains; needs pending invariants)"
+
 # --- ship.sh wait-and-merge against a fake gh ----------------------------------------------
 # The fake serves open.1.json … open.K.json to successive `gh pr view` calls (the last repeats),
 # then merged.json once `gh pr merge` has run. Its merge fast-forwards origin/main to HEAD.
@@ -816,7 +860,7 @@ ship_branch() {  # $1 worktree, $2 branch — commit, push, certify, open a sess
   S_DIR="$(cd "$1" && bash "$STATE" sprint-dir)"
   jq -n '{sprint: "ship", rows: [{id: "T1", title: "ship", command: "true"}]}' > "$S_DIR/dod.json"
   (cd "$1" && bash "$ROUND" record "$S_DIR/dod.json" --round 1 --gate pass \
-    --lens "correctness:$ST_TMP/ship-lens.json") >/dev/null || die "ship: could not certify $2"
+    --lens "correctness:$ST_TMP/ship-lens.json" --lens "security:$ST_TMP/ship-lens.json") >/dev/null || die "ship: could not certify $2"
   echo '{}' > "$S_DIR/session.json"; echo '{}' > "$S_DIR/.session-start.json"
   S_BRANCH="$2"; S_OID="$(git -C "$1" rev-parse HEAD)"
 }

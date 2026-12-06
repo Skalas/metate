@@ -25,7 +25,12 @@
 skills/metate-start/SKILL.md 90
 skills/metate-verify/SKILL.md 74
 # Issue #125: +4 lines to specify the enforced Doc-as-Code invariant and base-ref command.
-skills/metate-ship/SKILL.md 110
-skills/metate/SKILL.md 201
-skills/metate-build/SKILL.md 281
+# 2026-12-05, fast hotfix entry + receipt guards: +11 lines. metate +7: the hotfix / docs-only
+# entry (no second lane, no `lane` field) replaces running scope+start for a 1-row patch. build
+# +3: routes the opt-in build.requireCrossFamily guard to `round.sh cross-family`. ship +1: step
+# 10 routes chaining through `ship.sh can-chain` (refuses a tracker-less dod.json). The blocking
+# halves (required lenses in dod.sh, cross-family, can-chain) are scripts tested in validate.sh.
+skills/metate-ship/SKILL.md 111
+skills/metate/SKILL.md 208
+skills/metate-build/SKILL.md 284
 skills/metate-scope/SKILL.md 308

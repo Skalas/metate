@@ -51,6 +51,7 @@ build:
     # security: codex
     # elegance: codex
   autoFix: blockers        # blockers | blockers+warnings | all
+  # requireCrossFamily: false  # true → STOP when implementer and any reviewer share a model family (or cursor/unknown)
 
 # --- scope (metate-scope) -------------------------------------------
 scope:
